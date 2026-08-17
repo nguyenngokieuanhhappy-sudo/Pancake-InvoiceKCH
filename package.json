@@ -1,0 +1,14 @@
+{
+  "name": "pancake-invoice-dashboard",
+  "version": "1.0.0",
+  "description": "Trang tổng hợp hóa đơn nháp từ Pancake POS, giúp kiểm soát sai sót trước khi phát hành hóa đơn.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "node-fetch": "^2.7.0",
+    "dotenv": "^16.4.5"
+  }
+}

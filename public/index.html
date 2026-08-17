@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Báo cáo Hóa đơn hôm nay - Pancake</title>
+<style>
+  :root {
+    --bg: #f6f7fb;
+    --card: #ffffff;
+    --ink: #1f2430;
+    --muted: #6b7280;
+    --ok: #16a34a;
+    --warn: #dc2626;
+    --accent: #4f46e5;
+    --border: #e5e7eb;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+  }
+  header {
+    padding: 24px 32px;
+    background: var(--card);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  header h1 { font-size: 20px; margin: 0; }
+  header button {
+    background: var(--accent);
+    color: white;
+    border: none;
+    padding: 10px 18px;
+    border-radius: 8px;
+    font-size: 14px;
+    cursor: pointer;
+  }
+  header button:hover { opacity: 0.9; }
+  main { padding: 24px 32px; max-width: 1200px; margin: 0 auto; }
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 16px;
+    margin-bottom: 24px;
+  }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px;
+  }
+  .card .label { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  .card .value { font-size: 26px; font-weight: 700; }
+  .card.warn .value { color: var(--warn); }
+  .card.ok .value { color: var(--ok); }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    background: var(--card);
+    border-radius: 12px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+  }
+  th, td {
+    text-align: left;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border);
+    font-size: 14px;
+  }
+  th { background: #fafafa; color: var(--muted); font-weight: 600; }
+  tr.has-issue { background: #fff5f5; }
+  .issue-tag {
+    display: inline-block;
+    background: #fee2e2;
+    color: var(--warn);
+    font-size: 12px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    margin: 2px 4px 2px 0;
+  }
+  .status-msg { padding: 40px; text-align: center; color: var(--muted); }
+  .status-msg.error { color: var(--warn); white-space: pre-wrap; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>📋 Báo cáo Hóa đơn hôm nay</h1>
+  <div style="display:flex; align-items:center; gap:12px;">
+    <span id="last-updated" style="font-size:13px; color:#6b7280;"></span>
+    <button id="telegram-btn" onclick="sendTelegramNow()" style="background:#0ea5e9;">📨 Gửi Telegram ngay</button>
+    <button id="refresh-btn" onclick="forceRefresh()">🔄 Làm mới dữ liệu</button>
+  </div>
+</header>
+
+<main>
+  <div id="content" class="status-msg">Đang tải dữ liệu từ Pancake...</div>
+</main>
+
+<script>
+async function loadData() {
+  const content = document.getElementById("content");
+  content.className = "status-msg";
+  content.textContent = "Đang tải dữ liệu...";
+
+  try {
+    const res = await fetch("/api/draft-invoices");
+    const data = await res.json();
+
+    if (res.status === 202) {
+      // Server chưa quét xong lần đầu - tự thử lại sau 5 giây
+      content.textContent = data.error + " (trang sẽ tự tải lại sau 5 giây)";
+      setTimeout(loadData, 5000);
+      return;
+    }
+
+    if (!data.success) {
+      throw new Error(data.error);
+    }
+
+    render(data);
+  } catch (err) {
+    content.className = "status-msg error";
+    content.textContent =
+      "Không lấy được dữ liệu.\n\n" + err.message +
+      "\n\nKiểm tra lại file .env (API key / Shop ID), hoặc bấm nút Test Connection để xem chi tiết.";
+  }
+}
+
+async function forceRefresh() {
+  const btn = document.getElementById("refresh-btn");
+  const content = document.getElementById("content");
+  btn.disabled = true;
+  btn.textContent = "⏳ Đang quét lại...";
+  content.className = "status-msg";
+  content.textContent = "Đang quét lại dữ liệu từ Pancake (có thể mất 30-90 giây)...";
+
+  try {
+    const res = await fetch("/api/refresh", { method: "POST" });
+    const data = await res.json();
+    if (!data.success) throw new Error(data.error);
+    render(data);
+  } catch (err) {
+    content.className = "status-msg error";
+    content.textContent = "Làm mới thất bại: " + err.message;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "🔄 Làm mới dữ liệu";
+  }
+}
+
+async function sendTelegramNow() {
+  const btn = document.getElementById("telegram-btn");
+  btn.disabled = true;
+  btn.textContent = "⏳ Đang gửi (có thể mất 30-60 giây)...";
+
+  try {
+    const res = await fetch("/api/send-telegram-now", { method: "POST" });
+    const data = await res.json();
+    if (!data.success) throw new Error(data.error);
+    btn.textContent = "✅ Đã gửi! Kiểm tra Telegram";
+  } catch (err) {
+    btn.textContent = "❌ Gửi thất bại";
+    alert("Gửi Telegram thất bại: " + err.message);
+  } finally {
+    setTimeout(() => {
+      btn.disabled = false;
+      btn.textContent = "📨 Gửi Telegram ngay";
+    }, 4000);
+  }
+}
+
+function render(data) {
+  const { summary, product_report, last_updated } = data;
+  const content = document.getElementById("content");
+
+  if (last_updated) {
+    const d = new Date(last_updated);
+    document.getElementById("last-updated").textContent =
+      "Cập nhật lúc: " + d.toLocaleTimeString("vi-VN") + " " + d.toLocaleDateString("vi-VN");
+  }
+
+  const cardsHtml = `
+    <div class="cards">
+      <div class="card">
+        <div class="label">Tổng hóa đơn hôm nay</div>
+        <div class="value">${summary.total_today}</div>
+      </div>
+      <div class="card warn">
+        <div class="label">Chưa phát hành (nháp)</div>
+        <div class="value">${summary.draft_today}</div>
+      </div>
+      <div class="card ok">
+        <div class="label">Đã phát hành</div>
+        <div class="value">${summary.issued_today}</div>
+      </div>
+      <div class="card">
+        <div class="label">Tổng giá trị</div>
+        <div class="value">${summary.total_value.toLocaleString("vi-VN")}đ</div>
+      </div>
+    </div>
+  `;
+
+  const rowsHtml = product_report
+    .map(
+      (p) => `
+      <tr>
+        <td>${p.name}</td>
+        <td>${p.quantity.toLocaleString("vi-VN")}</td>
+        <td>${p.revenue.toLocaleString("vi-VN")}đ</td>
+        <td>${p.invoice_count.toLocaleString("vi-VN")}</td>
+      </tr>
+    `
+    )
+    .join("");
+
+  content.className = "";
+  content.innerHTML = `
+    ${cardsHtml}
+    <h2 style="font-size:16px; margin: 24px 0 12px;">📦 Báo cáo theo sản phẩm (tất cả hóa đơn hôm nay)</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Tên sản phẩm</th>
+          <th>Tổng số lượng</th>
+          <th>Tổng doanh thu</th>
+          <th>Số hóa đơn có SP này</th>
+        </tr>
+      </thead>
+      <tbody>${rowsHtml || "<tr><td colspan='4'>Không có hóa đơn nháp nào.</td></tr>"}</tbody>
+    </table>
+  `;
+}
+
+loadData();
+</script>
+
+</body>
+</html>
